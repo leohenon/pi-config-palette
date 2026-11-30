@@ -40,22 +40,32 @@ After making changes from the shell, run `/reload`.
 
 ## Keys
 
-| Key                    | Does the thing                               |
-| ---------------------- | -------------------------------------------- |
-| `1` / `2` / `3` / `4`  | Skills / Extensions / Tools / MCP            |
+| Key                   | Does the thing                               |
+| --------------------- | -------------------------------------------- |
+| `1` / `2` / `3` / `4` | Skills / Extensions / Tools / MCP            |
 | `←` / `→` - `h` / `l` | Switch tabs left / right                     |
 | `↓` / `↑` - `j` / `k` | Move down / up in the list                   |
-| `g` / `G`              | Jump to top / bottom                         |
-| `Tab`                  | Switch scope                                 |
-| `Space` / `Enter`      | Toggle                                       |
-| `f`                    | Star / unstar                                |
-| `/`                    | Fuzzy search                                 |
-| `s`                    | Cycle ON-first / OFF-first / default sorting |
-| `d`                    | Details                                      |
-| `?`                    | Help, if this wasn't enough                  |
-| `Esc`                  | Leave search, clear filter, then close       |
+| `g` / `G`             | Jump to top / bottom                         |
+| `Tab`                 | Switch scope                                 |
+| `Space` / `Enter`     | Toggle                                       |
+| `f`                   | Star / unstar                                |
+| `/`                   | Fuzzy search                                 |
+| `s`                   | Cycle ON-first / OFF-first / default sorting |
+| `d`                   | Details                                      |
+| `?`                   | Help, if this wasn't enough                  |
+| `Esc`                 | Leave search, clear filter, then close       |
 
 While editing a search, `←` and `→` move the text cursor. Press `Enter` / `Esc` to keep the filter and return to tab navigation.
+
+## Settings
+
+In `~/.pi/agent/pi-config-palette.json` (or `$PI_CODING_AGENT_DIR/pi-config-palette.json`), set `presentation` to `"popup"` (default) or `"inline"`:
+
+```json
+{ "presentation": "inline" }
+```
+
+If the popup appears too high in Pi 1.5.2’s Regular mode, enable **Clear on shrink** in `/settings`.
 
 ## Related
 

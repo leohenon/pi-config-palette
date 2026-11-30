@@ -5,6 +5,15 @@ import type { PaletteItem } from "./items.ts";
 import { SessionTools } from "./session-tools.ts";
 import { loadMcpItems, saveMcpToggle } from "./mcp.ts";
 import { loadFavorites, saveFavorite } from "./favorites.ts";
+import { loadPresentation } from "./settings.ts";
+
+// Keep a visible, symmetric gutter when the terminal is smaller than the popup.
+const POPUP = {
+	anchor: "center",
+	width: 108,
+	maxHeight: 32,
+	margin: { top: 2, bottom: 2, left: 4, right: 4 },
+} as const;
 
 async function openPalette(_args: string, ctx: ExtensionCommandContext, tools: SessionTools, standalone: boolean): Promise<void> {
 	if (ctx.mode !== "tui") {
@@ -47,6 +56,10 @@ async function openPalette(_args: string, ctx: ExtensionCommandContext, tools: S
 		ctx.ui.notify(`Could not load favorites: ${error instanceof Error ? error.message : String(error)}`, "warning");
 		return new Set<string>();
 	});
+	const popup = !standalone && await loadPresentation().catch((error) => {
+		ctx.ui.notify(`Could not load pi-config-palette.json; using popup: ${error instanceof Error ? error.message : String(error)}`, "warning");
+		return "popup";
+	}) === "popup";
 	let needsReload = false;
 	const result = await ctx.ui.custom<PaletteResult>(
 		(tui, theme, _keybindings, done) => new ConfigPaletteComponent(
@@ -54,7 +67,8 @@ async function openPalette(_args: string, ctx: ExtensionCommandContext, tools: S
 			theme,
 			{
 				requestRender: () => tui.requestRender(),
-				rows: () => tui.terminal.rows,
+				availableRows: () => popup ? Math.min(POPUP.maxHeight, tui.terminal.rows - POPUP.margin.top - POPUP.margin.bottom)
+					: tui.terminal.rows - 2,
 				saveToggle: async (item, mode) => {
 					if (item.kind === "tool") {
 						return tools.save(ctx, item, mode ?? "saved", standalone);
@@ -80,12 +94,12 @@ async function openPalette(_args: string, ctx: ExtensionCommandContext, tools: S
 			},
 			done,
 			{
-				favorites, showDescription: true, showOverrides: !standalone,
+				favorites, popup, showDescription: true, showOverrides: !standalone,
 				toolsInventory: standalone ? "cached" : "live", toolsEmptyMessage, mcpEmptyMessage,
 				toolSessionAvailable: !standalone && ctx.sessionManager.getSessionFile() !== undefined,
 			},
 		),
-		{ overlay: false }, // Use the editor slot, like Pi's /resume picker.
+		popup ? { overlay: true, overlayOptions: POPUP } : { overlay: false },
 	);
 
 	if (standalone || !result.savedChanges || !needsReload) return;

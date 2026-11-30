@@ -33,7 +33,7 @@ function setup(
 	let renders = 0;
 	let rows = 24;
 	const ui = new ConfigPaletteComponent(items, theme, {
-		requestRender: () => renders++, rows: () => rows,
+		requestRender: () => renders++, availableRows: () => rows - 2,
 		saveToggle: (item, mode) => {
 			writes.push(item);
 			writeModes.push(mode);
@@ -1413,6 +1413,31 @@ test("rendering fits narrow/wide widths and short/tall terminals in every mode",
 			}
 		}
 	}
+});
+
+test("popup keeps the footer border visible without a blank row in list, search, details, and help", async () => {
+	const { ui, key, resize } = setup([
+		resource("alpha", { description: "Long description ".repeat(50) }),
+	], undefined, { popup: true, showDescription: true });
+	for (const keys of [[], ["/", "a"], [ESC, "d"], ["?"], [ESC, ESC]]) {
+		await key(...keys);
+		for (const height of [8, 12, 24]) {
+			resize(height);
+			const lines = ui.render(46);
+			assert.ok(lines.length <= height - 2);
+			assert.match(stripVTControlCharacters(lines.at(-1)!), /^╰.*╯$/);
+			assert.ok(lines.every((line) => visibleWidth(line) === 46));
+		}
+	}
+});
+
+test("popup uses the extra height for more results on tall terminals", () => {
+	const { text, resize } = setup(Array.from({ length: 30 }, (_, i) => resource(`skill-${i}`)),
+		undefined, { popup: true, showDescription: true });
+	resize(34);
+	assert.equal(listedNames(text(108)).length, 20);
+	resize(24);
+	assert.equal(listedNames(text(78)).length, 10);
 });
 
 test("theme styling includes selected background and no hardcoded UI colors", async () => {

@@ -11,6 +11,7 @@
     "palette.ts",
     "resources.ts",
     "session-tools.ts",
+    "settings.ts",
     "tools.ts"
   ],
   "type": "module",

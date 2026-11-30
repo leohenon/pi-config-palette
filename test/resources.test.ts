@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { test, type TestContext } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { createAgentSession, SessionManager, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type ToolInfo } from "@earendil-works/pi-coding-agent";
+import { TuiMainScreen, type Terminal } from "@earendil-works/pi-tui";
 import registerPalette from "../index.ts";
 import { ConfigPaletteComponent, type PaletteResult } from "../palette.ts";
 import { theme } from "./fixtures.ts";
@@ -189,7 +190,8 @@ test("live and shell Tools rows use the real package extension's display name", 
 			...f.ctx, mode: "tui", shutdown() {},
 			ui: {
 				setFooter() {}, notify: (message: string) => assert.fail(message),
-				custom: async (factory: Factory) => {
+				custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
+					assert.equal(options?.overlay, !standalone);
 					const { component, closed } = await openPicker(factory);
 					for (const key of ["3", "/", ..."@test/reports", "\r"]) component.handleInput!(key);
 					assert.match(stripVTControlCharacters(component.render(96).join("\n")), /preview_report +\[@test\/reports\]/);
@@ -538,7 +540,7 @@ test("skill and extension toggles write real settings before the palette closes"
 	const errors: string[] = [];
 	let saving = Promise.resolve();
 	const ui = new ConfigPaletteComponent(await loadResources(f.ctx), theme, {
-		requestRender() {}, rows: () => 24,
+		requestRender() {}, availableRows: () => 22,
 		saveToggle: (item) => {
 			if (item.kind !== "skill" && item.kind !== "extension") assert.fail("expected a resource");
 			saving = applyResourceChanges(f.ctx, [item]);
@@ -563,7 +565,43 @@ test("skill and extension toggles write real settings before the palette closes"
 	assert.deepEqual(errors, []);
 });
 
-test("inline command reloads after Escape waits for an in-flight immediate save", { timeout: 5000 }, async (t) => {
+test("popup keeps balanced screen gutters across terminal sizes and transcript lengths", async (t) => {
+	const f = fixture(t);
+	const terminal = { rows: 40, columns: 132, write() {}, hideCursor() {}, showCursor() {}, stop() {} } as unknown as Terminal;
+	const tui = new TuiMainScreen(terminal);
+	t.after(() => tui.stop({ preserveScreen: true }));
+	let transcriptRows = 3;
+	tui.addChild({ render: () => Array(transcriptRows).fill("Transcript"), invalidate() {} });
+	await paletteCommand()("", {
+		...f.ctx, mode: "tui",
+		ui: {
+			notify: (message: string) => assert.fail(message),
+			custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
+				let finish!: (result: unknown) => void;
+				const closed = new Promise((resolve) => { finish = resolve; });
+				const component = await factory(tui, theme, {} as Parameters<Factory>[2], finish);
+				assert.equal(options?.overlay, true);
+				assert.ok(options.overlayOptions && typeof options.overlayOptions !== "function");
+				const overlay = tui.showOverlay(component, options.overlayOptions);
+				for (const [columns, rows, history] of [[132, 40, 3], [80, 24, 60], [81, 25, 60]]) {
+					Object.assign(terminal, { columns, rows });
+					transcriptRows = history;
+					tui.renderNow();
+					const bounds = overlay.getBounds();
+					assert.ok(bounds);
+					assert.equal(bounds.col, Math.floor((columns - bounds.width) / 2));
+					assert.equal(bounds.row, Math.floor((rows - bounds.height) / 2));
+					assert.ok(bounds.col >= 4 && bounds.row >= 2);
+				}
+				component.handleInput!("\x1b");
+				overlay.hide();
+				return closed;
+			},
+		},
+	} as unknown as ExtensionCommandContext);
+});
+
+test("popup reloads after Escape waits for an in-flight immediate save", { timeout: 5000 }, async (t) => {
 	const f = fixture(t);
 	const file = path.join(f.agentDir, "skills/example/SKILL.md");
 	skill(file, "example");
@@ -583,8 +621,9 @@ test("inline command reloads after Escape waits for an in-flight immediate save"
 			notify: (message: string) => { errors.push(message); },
 			setFooter: () => assert.fail("embedded picker must keep Pi's footer"),
 			custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-				assert.equal(options?.overlay, false);
-				assert.equal(options?.overlayOptions, undefined);
+				assert.equal(options?.overlay, true);
+				assert.ok(options.overlayOptions && typeof options.overlayOptions !== "function");
+				assert.equal(options.overlayOptions.anchor, "center");
 				const result = await usePicker(factory, [" ", "\x1b"], (lines) => {
 					assert.match(stripVTControlCharacters(lines.join("\n")), /\/ Search[\s\S]*Help with example/);
 				});
@@ -597,6 +636,50 @@ test("inline command reloads after Escape waits for an in-flight immediate save"
 	await handler("", ctx);
 	assert.equal(reloads, 1);
 	assert.deepEqual(errors, []);
+});
+
+test("global presentation is reread on open and does not affect the standalone palette", { timeout: 5000 }, async (t) => {
+	const f = fixture(t);
+	const settings = path.join(f.agentDir, "pi-config-palette.json");
+	const notifications: Array<{ message: string; level: string }> = [];
+	const embedded = paletteCommand();
+	const standalone = paletteCommand(true);
+	const open = async (expectedPopup: boolean, shell = false) => {
+		let opened = false;
+		await (shell ? standalone : embedded)("", {
+			...f.ctx, mode: "tui", shutdown() {},
+			waitForIdle: () => assert.fail("opening the palette must not request a reload"),
+			ui: {
+				setFooter: () => assert.ok(shell, "embedded picker must keep Pi's footer"),
+				notify: (message: string, level: string) => { notifications.push({ message, level }); },
+				custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
+					opened = true;
+					assert.equal(options?.overlay, expectedPopup);
+					return usePicker(factory, ["\x1b"], (lines) => {
+						assert.equal(lines.at(-1) === "", !expectedPopup);
+					});
+				},
+			},
+		} as unknown as ExtensionCommandContext);
+		assert.ok(opened);
+	};
+
+	write(path.join(f.cwd, ".pi", "pi-config-palette.json"), { presentation: "inline" });
+	await open(true); // There is no project override.
+	write(settings, { presentation: "inline" });
+	await open(false);
+	write(settings, { presentation: "popup" });
+	await open(true);
+	await open(false, true);
+	assert.equal(notifications.length, 0);
+
+	write(settings, { presentation: "fullscreen" });
+	await open(false, true);
+	assert.equal(notifications.length, 0);
+	await open(true);
+	assert.equal(notifications.length, 1);
+	assert.equal(notifications[0].level, "warning");
+	assert.match(notifications[0].message, /pi-config-palette\.json.*presentation/);
 });
 
 test("favorites persist between embedded and standalone palettes without a reload", { timeout: 5000 }, async (t) => {

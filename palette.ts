@@ -19,7 +19,7 @@ export interface PaletteResult {
 
 interface PaletteHost {
 	requestRender(): void;
-	rows(): number;
+	availableRows(): number;
 	saveToggle(item: PaletteItem, mode?: ToolSaveMode): Promise<PaletteItem | void>;
 	saveFavorite(key: string, starred: boolean): Promise<ReadonlySet<string>>;
 	notifyError(message: string): void;
@@ -90,6 +90,7 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		private readonly done: (result: PaletteResult) => void,
 		private readonly options: {
 			favorites?: ReadonlySet<string>;
+			popup?: boolean;
 			showDescription?: boolean;
 			toolsInventory?: "live" | "cached";
 			toolsEmptyMessage?: string;
@@ -519,7 +520,9 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		const th = this.theme;
 		const inner = width - 2;
 		const contentWidth = width - 4;
-		const available = Math.max(1, this.host.rows() - 2);
+		const available = Math.max(1, this.host.availableRows());
+		// Only the inline picker needs a blank line before Pi’s footer.
+		const trailingLines = this.options.popup ? [] : [""];
 		const border = (s: string) => th.fg("borderMuted", s);
 		const fit = (s: string, w = contentWidth) => truncateToWidth(s, Math.max(0, w), "…", true);
 		const row = (s = "", selected = false) => {
@@ -536,15 +539,15 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		const status = this.saveError ? th.fg("error", " Save failed ") : "";
 		const title = this.helpOpen ? " Keys " : this.detailsOpen ? " Details " : " Config ";
 		const top = cap(true, th.fg("text", title), status);
-		if (available < 6) return [top, row("Resize terminal"), cap(false), ""].slice(0, available);
+		if (available < 6) return [top, row("Resize terminal"), cap(false), ...trailingLines].slice(0, available);
 
 		if (this.helpOpen) {
 			const body = this.renderHelpLines(contentWidth);
-			const pageSize = available - 3;
+			const pageSize = available - 2 - trailingLines.length;
 			this.helpScroll = Math.max(0, Math.min(this.helpScroll, body.length - pageSize));
 			const end = Math.min(body.length, this.helpScroll + pageSize);
 			const position = body.length > pageSize ? th.fg("dim", ` ${this.helpScroll + 1}–${end}/${body.length} `) : "";
-			return [top, ...body.slice(this.helpScroll, end).map((s) => row(s)), cap(false, "", position), ""];
+			return [top, ...body.slice(this.helpScroll, end).map((s) => row(s)), cap(false, "", position), ...trailingLines];
 		}
 
 		const selectedItem = this.filtered[this.view.selected];
@@ -579,12 +582,12 @@ export class ConfigPaletteComponent implements Component, Focusable {
 					...field("File", selectedItem.path),
 				]),
 			];
-			const pageSize = available - 3;
+			const pageSize = available - 2 - trailingLines.length;
 			this.detailScroll = Math.max(0, Math.min(this.detailScroll, body.length - pageSize));
 			const end = Math.min(body.length, this.detailScroll + pageSize);
 			const position = body.length > pageSize ? `${this.detailScroll + 1}–${end}/${body.length}` : "";
 			const hint = th.fg("dim", ` ?${position ? `  ${position}` : ""} `);
-			return [top, ...body.slice(this.detailScroll, end).map((s) => row(s)), cap(false, "", hint), ""];
+			return [top, ...body.slice(this.detailScroll, end).map((s) => row(s)), cap(false, "", hint), ...trailingLines];
 		}
 
 		const showSearch = available >= 8;
@@ -593,9 +596,9 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		const descriptionRows = this.options.showDescription ? (available >= 16 ? 2 : available >= 12 ? 1 : 0) : 0;
 		const padDescription = descriptionRows > 0 && available >= 16;
 		const descriptionHeight = descriptionRows + Number(descriptionRows > 0) + (padDescription ? 2 : 0);
-		// Include one trailing line to separate this inline picker from Pi's footer.
-		const overhead = 4 + (showSearch ? 2 : 0) + Number(showSpacer) + Number(showFooterGap) + descriptionHeight;
-		const pageSize = Math.max(1, Math.min(14, available - overhead));
+		const overhead = 3 + trailingLines.length + (showSearch ? 2 : 0) + Number(showSpacer) + Number(showFooterGap) + descriptionHeight;
+		const listRows = available - overhead;
+		const pageSize = Math.max(1, this.options.popup ? listRows : Math.min(14, listRows));
 		const view = this.view;
 		view.start = Math.max(0, Math.min(view.start, this.filtered.length - pageSize));
 		if (view.selected < view.start) view.start = view.selected;
@@ -675,7 +678,7 @@ export class ConfigPaletteComponent implements Component, Focusable {
 
 		const scopeLabel = this.renderContextLabel(inner);
 		const position = this.filtered.length ? `${view.selected + 1}/${this.filtered.length}` : "";
-		lines.push(cap(false, scopeLabel, th.fg("dim", ` ?${position ? `  ${position}` : ""} `)), "");
+		lines.push(cap(false, scopeLabel, th.fg("dim", ` ?${position ? `  ${position}` : ""} `)), ...trailingLines);
 		return lines;
 	}
 
