@@ -57,8 +57,8 @@ async function openPalette(_args: string, ctx: ExtensionCommandContext, tools: S
 		return new Set<string>();
 	});
 	const popup = !standalone && await loadPresentation().catch((error) => {
-		ctx.ui.notify(`Could not load pi-config-palette.json; using popup: ${error instanceof Error ? error.message : String(error)}`, "warning");
-		return "popup";
+		ctx.ui.notify(`Could not load pi-config-palette.json; using inline: ${error instanceof Error ? error.message : String(error)}`, "warning");
+		return "inline";
 	}) === "popup";
 	let needsReload = false;
 	const result = await ctx.ui.custom<PaletteResult>(

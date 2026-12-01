@@ -191,7 +191,7 @@ test("live and shell Tools rows use the real package extension's display name", 
 			ui: {
 				setFooter() {}, notify: (message: string) => assert.fail(message),
 				custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-					assert.equal(options?.overlay, !standalone);
+					assert.equal(options?.overlay, false);
 					const { component, closed } = await openPicker(factory);
 					for (const key of ["3", "/", ..."@test/reports", "\r"]) component.handleInput!(key);
 					assert.match(stripVTControlCharacters(component.render(96).join("\n")), /preview_report +\[@test\/reports\]/);
@@ -567,6 +567,7 @@ test("skill and extension toggles write real settings before the palette closes"
 
 test("popup keeps balanced screen gutters across terminal sizes and transcript lengths", async (t) => {
 	const f = fixture(t);
+	write(path.join(f.agentDir, "pi-config-palette.json"), { presentation: "popup" });
 	const terminal = { rows: 40, columns: 132, write() {}, hideCursor() {}, showCursor() {}, stop() {} } as unknown as Terminal;
 	const tui = new TuiMainScreen(terminal);
 	t.after(() => tui.stop({ preserveScreen: true }));
@@ -603,6 +604,7 @@ test("popup keeps balanced screen gutters across terminal sizes and transcript l
 
 test("popup reloads after Escape waits for an in-flight immediate save", { timeout: 5000 }, async (t) => {
 	const f = fixture(t);
+	write(path.join(f.agentDir, "pi-config-palette.json"), { presentation: "popup" });
 	const file = path.join(f.agentDir, "skills/example/SKILL.md");
 	skill(file, "example");
 	const handler = paletteCommand();
@@ -664,8 +666,10 @@ test("global presentation is reread on open and does not affect the standalone p
 		assert.ok(opened);
 	};
 
-	write(path.join(f.cwd, ".pi", "pi-config-palette.json"), { presentation: "inline" });
-	await open(true); // There is no project override.
+	write(path.join(f.cwd, ".pi", "pi-config-palette.json"), { presentation: "popup" });
+	await open(false); // There is no project override.
+	write(settings, {});
+	await open(false);
 	write(settings, { presentation: "inline" });
 	await open(false);
 	write(settings, { presentation: "popup" });
@@ -676,10 +680,10 @@ test("global presentation is reread on open and does not affect the standalone p
 	write(settings, { presentation: "fullscreen" });
 	await open(false, true);
 	assert.equal(notifications.length, 0);
-	await open(true);
+	await open(false);
 	assert.equal(notifications.length, 1);
 	assert.equal(notifications[0].level, "warning");
-	assert.match(notifications[0].message, /pi-config-palette\.json.*presentation/);
+	assert.match(notifications[0].message, /pi-config-palette\.json; using inline:.*presentation/);
 });
 
 test("favorites persist between embedded and standalone palettes without a reload", { timeout: 5000 }, async (t) => {

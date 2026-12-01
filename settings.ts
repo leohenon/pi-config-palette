@@ -8,7 +8,7 @@ export async function loadPresentation(): Promise<"popup" | "inline"> {
 	try {
 		text = await fs.readFile(file, "utf8");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "popup";
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "inline";
 		throw error;
 	}
 
@@ -17,7 +17,7 @@ export async function loadPresentation(): Promise<"popup" | "inline"> {
 		throw new Error("Expected a settings object");
 	}
 	const { presentation } = settings as { presentation?: unknown };
-	if (presentation === undefined || presentation === "popup") return "popup";
-	if (presentation === "inline") return "inline";
+	if (presentation === undefined || presentation === "inline") return "inline";
+	if (presentation === "popup") return "popup";
 	throw new Error('Expected "presentation" to be "popup" or "inline"');
 }

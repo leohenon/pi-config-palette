@@ -1,5 +1,7 @@
 # pi-config-palette
 
+[![npm](https://img.shields.io/npm/v/pi-config-palette?style=flat-square&logo=npm&logoColor=white&label=npm&color=7c3aed)](https://www.npmjs.com/package/pi-config-palette)
+
 Think `pi config`, but with more switches and without leaving your session.
 
 Toggle skills, extensions, tools, and native MCP servers in one place.
@@ -55,17 +57,9 @@ After making changes from the shell, run `/reload`.
 | `?`                   | Help, if this wasn't enough                  |
 | `Esc`                 | Leave search, clear filter, then close       |
 
-While editing a search, `←` and `→` move the text cursor. Press `Enter` / `Esc` to keep the filter and return to tab navigation.
-
 ## Settings
 
-In `~/.pi/agent/pi-config-palette.json` (or `$PI_CODING_AGENT_DIR/pi-config-palette.json`), set `presentation` to `"popup"` (default) or `"inline"`:
-
-```json
-{ "presentation": "inline" }
-```
-
-If the popup appears too high in Pi 1.5.2’s Regular mode, enable **Clear on shrink** in `/settings`.
+To use a popup, set `presentation` in `~/.pi/agent/pi-config-palette.json` (or `$PI_CODING_AGENT_DIR/pi-config-palette.json`):
 
 ## Related
 
