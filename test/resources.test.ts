@@ -6,12 +6,11 @@ import * as path from "node:path";
 import { test, type TestContext } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { createAgentSession, SessionManager, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type ToolInfo } from "@earendil-works/pi-coding-agent";
-import { TuiMainScreen, type Terminal } from "@earendil-works/pi-tui";
 import registerPalette from "../index.ts";
 import { ConfigPaletteComponent, type PaletteResult } from "../palette.ts";
 import { theme } from "./fixtures.ts";
 import { applyResourceChanges, loadResources, type ResourceItem } from "../resources.ts";
-import { cacheToolInventory, loadToolItems, type ToolHost } from "../tools.ts";
+import type { ToolHost } from "../tools.ts";
 
 function write(file: string, content: string | object): void {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -75,16 +74,10 @@ function skill(file: string, name: string): void {
 }
 
 type EventHandler = (event: unknown, ctx: ExtensionContext) => Promise<void>;
-function paletteCommand(standalone = false, tools?: ToolHost, events?: Map<string, EventHandler>) {
+function paletteCommand(tools?: ToolHost, events?: Map<string, EventHandler>) {
 	let handler: ((args: string, ctx: ExtensionCommandContext) => Promise<void>) | undefined;
 	const commands: string[] = [];
 	registerPalette({
-		registerFlag: (name: string, options: { type: string; default: boolean }) => {
-			assert.equal(name, "config-palette-standalone");
-			assert.equal(options.type, "boolean");
-			assert.equal(options.default, false);
-		},
-		getFlag: () => standalone,
 		getAllTools: () => tools?.getAllTools() ?? [],
 		getActiveTools: () => tools?.getActiveTools() ?? [],
 		setActiveTools: (names: string[]) => { tools?.setActiveTools(names); },
@@ -169,7 +162,35 @@ test("single package src/index uses its identity; local auto directory index use
 	assert.equal(byPath(items, single).name, "check-status");
 });
 
-test("live and shell Tools rows use the real package extension's display name", async (t) => {
+test("the palette stays inline even when a legacy popup setting exists", async (t) => {
+	const f = fixture(t);
+	const settings = path.join(f.agentDir, "pi-config-palette.json");
+	for (const legacyConfig of [{ presentation: "popup" }, "{bad json"]) {
+		write(settings, legacyConfig);
+		const custom = t.mock.fn((factory: Factory) => usePicker(factory, ["\x1b"]));
+		await paletteCommand()("", {
+			...f.ctx, mode: "tui",
+			ui: { notify: (message: string) => assert.fail(message), custom },
+		} as unknown as ExtensionCommandContext);
+		assert.equal(custom.mock.callCount(), 1);
+		assert.equal(custom.mock.calls[0].arguments.length, 1);
+	}
+});
+
+test("the palette requires Pi's interactive mode", async (t) => {
+	const handler = paletteCommand();
+	for (const mode of ["rpc", "json", "print"] as const) {
+		const notify = t.mock.fn();
+		await handler("", {
+			mode,
+			ui: { notify, custom: () => assert.fail("must not open outside the interactive UI") },
+		} as unknown as ExtensionCommandContext);
+		assert.equal(notify.mock.callCount(), 1);
+		assert.deepEqual(notify.mock.calls[0].arguments, ["Config requires interactive mode", "error"]);
+	}
+});
+
+test("Tools rows use the real package extension's display name", async (t) => {
 	const f = fixture(t);
 	const pkg = path.join(f.root, "checkout");
 	write(path.join(pkg, "package.json"), { name: "@test/reports", pi: { extensions: ["src/index.ts"] } });
@@ -185,24 +206,21 @@ test("live and shell Tools rows use the real package extension's display name", 
 		getAllTools: () => session.getAllTools(), getActiveTools: () => session.getActiveToolNames(),
 		setActiveTools: () => assert.fail("displaying the extension must not change tool state"),
 	};
-	for (const standalone of [false, true]) {
-		const ctx = {
-			...f.ctx, mode: "tui", shutdown() {},
-			ui: {
-				setFooter() {}, notify: (message: string) => assert.fail(message),
-				custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-					assert.equal(options?.overlay, false);
-					const { component, closed } = await openPicker(factory);
-					for (const key of ["3", "/", ..."@test/reports", "\r"]) component.handleInput!(key);
-					assert.match(stripVTControlCharacters(component.render(96).join("\n")), /preview_report +\[@test\/reports\]/);
-					component.handleInput!("\x1b");
-					component.handleInput!("\x1b");
-					return closed;
-				},
+	const ctx = {
+		...f.ctx, mode: "tui",
+		ui: {
+			notify: (message: string) => assert.fail(message),
+			custom: async (factory: Factory) => {
+				const { component, closed } = await openPicker(factory);
+				for (const key of ["3", "/", ..."@test/reports", "\r"]) component.handleInput!(key);
+				assert.match(stripVTControlCharacters(component.render(96).join("\n")), /preview_report +\[@test\/reports\]/);
+				component.handleInput!("\x1b");
+				component.handleInput!("\x1b");
+				return closed;
 			},
-		} as unknown as ExtensionCommandContext;
-		await paletteCommand(standalone, standalone ? undefined : host)("", ctx);
-	}
+		},
+	} as unknown as ExtensionCommandContext;
+	await paletteCommand(host)("", ctx);
 });
 
 test("colliding generic package entrypoints get distinct labels", async (t) => {
@@ -523,7 +541,6 @@ test("queued settings write errors are surfaced after flush", async (t) => {
 	const setPaths = SettingsManager.prototype.setExtensionPaths;
 	t.mock.method(SettingsManager.prototype, "setExtensionPaths", function (this: SettingsManager, paths: string[]) {
 		setPaths.call(this, paths);
-		// The setter queues its write; replace only our isolated settings file before it runs.
 		fs.rmSync(f.globalFile);
 		fs.mkdirSync(f.globalFile);
 	});
@@ -565,71 +582,30 @@ test("skill and extension toggles write real settings before the palette closes"
 	assert.deepEqual(errors, []);
 });
 
-test("popup keeps balanced screen gutters across terminal sizes and transcript lengths", async (t) => {
+test("the palette reloads after Escape waits for an in-flight immediate save", { timeout: 5000 }, async (t) => {
 	const f = fixture(t);
-	write(path.join(f.agentDir, "pi-config-palette.json"), { presentation: "popup" });
-	const terminal = { rows: 40, columns: 132, write() {}, hideCursor() {}, showCursor() {}, stop() {} } as unknown as Terminal;
-	const tui = new TuiMainScreen(terminal);
-	t.after(() => tui.stop({ preserveScreen: true }));
-	let transcriptRows = 3;
-	tui.addChild({ render: () => Array(transcriptRows).fill("Transcript"), invalidate() {} });
-	await paletteCommand()("", {
-		...f.ctx, mode: "tui",
-		ui: {
-			notify: (message: string) => assert.fail(message),
-			custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-				let finish!: (result: unknown) => void;
-				const closed = new Promise((resolve) => { finish = resolve; });
-				const component = await factory(tui, theme, {} as Parameters<Factory>[2], finish);
-				assert.equal(options?.overlay, true);
-				assert.ok(options.overlayOptions && typeof options.overlayOptions !== "function");
-				const overlay = tui.showOverlay(component, options.overlayOptions);
-				for (const [columns, rows, history] of [[132, 40, 3], [80, 24, 60], [81, 25, 60]]) {
-					Object.assign(terminal, { columns, rows });
-					transcriptRows = history;
-					tui.renderNow();
-					const bounds = overlay.getBounds();
-					assert.ok(bounds);
-					assert.equal(bounds.col, Math.floor((columns - bounds.width) / 2));
-					assert.equal(bounds.row, Math.floor((rows - bounds.height) / 2));
-					assert.ok(bounds.col >= 4 && bounds.row >= 2);
-				}
-				component.handleInput!("\x1b");
-				overlay.hide();
-				return closed;
-			},
-		},
-	} as unknown as ExtensionCommandContext);
-});
-
-test("popup reloads after Escape waits for an in-flight immediate save", { timeout: 5000 }, async (t) => {
-	const f = fixture(t);
-	write(path.join(f.agentDir, "pi-config-palette.json"), { presentation: "popup" });
 	const file = path.join(f.agentDir, "skills/example/SKILL.md");
 	skill(file, "example");
 	const handler = paletteCommand();
 	let reloads = 0;
-	let overlayClosed = false;
+	let pickerClosed = false;
 	const errors: string[] = [];
 	const ctx = {
 		...f.ctx, mode: "tui",
 		waitForIdle: async () => {},
 		reload: async () => {
-			assert.equal(overlayClosed, true);
+			assert.equal(pickerClosed, true);
 			assert.equal(byPath(await loadResources(f.ctx), file).enabled, false);
 			reloads++;
 		},
 		ui: {
 			notify: (message: string) => { errors.push(message); },
-			setFooter: () => assert.fail("embedded picker must keep Pi's footer"),
-			custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-				assert.equal(options?.overlay, true);
-				assert.ok(options.overlayOptions && typeof options.overlayOptions !== "function");
-				assert.equal(options.overlayOptions.anchor, "center");
+			setFooter: () => assert.fail("the palette must keep Pi's footer"),
+			custom: async (factory: Factory) => {
 				const result = await usePicker(factory, [" ", "\x1b"], (lines) => {
 					assert.match(stripVTControlCharacters(lines.join("\n")), /\/ Search[\s\S]*Help with example/);
 				});
-				overlayClosed = true;
+				pickerClosed = true;
 				return result;
 			},
 		},
@@ -640,66 +616,18 @@ test("popup reloads after Escape waits for an in-flight immediate save", { timeo
 	assert.deepEqual(errors, []);
 });
 
-test("global presentation is reread on open and does not affect the standalone palette", { timeout: 5000 }, async (t) => {
-	const f = fixture(t);
-	const settings = path.join(f.agentDir, "pi-config-palette.json");
-	const notifications: Array<{ message: string; level: string }> = [];
-	const embedded = paletteCommand();
-	const standalone = paletteCommand(true);
-	const open = async (expectedPopup: boolean, shell = false) => {
-		let opened = false;
-		await (shell ? standalone : embedded)("", {
-			...f.ctx, mode: "tui", shutdown() {},
-			waitForIdle: () => assert.fail("opening the palette must not request a reload"),
-			ui: {
-				setFooter: () => assert.ok(shell, "embedded picker must keep Pi's footer"),
-				notify: (message: string, level: string) => { notifications.push({ message, level }); },
-				custom: async (factory: Factory, options: Parameters<ExtensionCommandContext["ui"]["custom"]>[1]) => {
-					opened = true;
-					assert.equal(options?.overlay, expectedPopup);
-					return usePicker(factory, ["\x1b"], (lines) => {
-						assert.equal(lines.at(-1) === "", !expectedPopup);
-					});
-				},
-			},
-		} as unknown as ExtensionCommandContext);
-		assert.ok(opened);
-	};
-
-	write(path.join(f.cwd, ".pi", "pi-config-palette.json"), { presentation: "popup" });
-	await open(false); // There is no project override.
-	write(settings, {});
-	await open(false);
-	write(settings, { presentation: "inline" });
-	await open(false);
-	write(settings, { presentation: "popup" });
-	await open(true);
-	await open(false, true);
-	assert.equal(notifications.length, 0);
-
-	write(settings, { presentation: "fullscreen" });
-	await open(false, true);
-	assert.equal(notifications.length, 0);
-	await open(false);
-	assert.equal(notifications.length, 1);
-	assert.equal(notifications[0].level, "warning");
-	assert.match(notifications[0].message, /pi-config-palette\.json; using inline:.*presentation/);
-});
-
-test("favorites persist between embedded and standalone palettes without a reload", { timeout: 5000 }, async (t) => {
+test("favorites persist between palettes without a reload", { timeout: 5000 }, async (t) => {
 	const f = fixture(t);
 	const file = path.join(f.agentDir, "mcp.json");
 	const server = { command: "docs" };
 	write(file, { mcpServers: { docs: server } });
 
-	const run = (standalone: boolean, expectedStar: boolean, keys: string[]) => paletteCommand(standalone)("", {
+	const run = (expectedStar: boolean, keys: string[]) => paletteCommand()("", {
 		...f.ctx, mode: "tui",
 		waitForIdle: () => assert.fail("starring must not wait for reload"),
 		reload: () => assert.fail("starring must not reload"),
-		shutdown() {},
 		ui: {
 			notify: (message: string) => assert.fail(message),
-			setFooter() {},
 			custom: async (factory: Factory) => {
 				const { component, closed } = await openPicker(factory);
 				component.handleInput!("4");
@@ -711,46 +639,41 @@ test("favorites persist between embedded and standalone palettes without a reloa
 		},
 	} as unknown as ExtensionCommandContext);
 
-	await run(false, false, ["f", "\x1b"]);
+	await run(false, ["f", "\x1b"]);
 	assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.docs, server);
-	// An MCP definition edit changes the row ID but must not lose its star.
 	write(file, { mcpServers: { docs: { ...server, description: "Updated" } } });
-	await run(true, true, ["f", "\x1b"]);
-	await run(false, false, ["\x1b"]);
+	await run(true, ["f", "\x1b"]);
+	await run(false, ["\x1b"]);
 });
 
-test("multiple MCP edits autosave, then reload once in Pi or just exit in the shell", { timeout: 5000 }, async (t) => {
-	for (const standalone of [false, true]) {
-		await t.test(standalone ? "standalone" : "embedded", async (t) => {
-			const f = fixture(t);
-			const file = path.join(f.agentDir, "mcp.json");
-			write(file, { mcpServers: { a: { command: "a" }, b: { command: "b" } } });
-			const calls: string[] = [];
-			const ctx = {
-				...f.ctx, mode: "tui",
-				waitForIdle: () => { calls.push("idle"); }, reload: () => { calls.push("reload"); }, shutdown: () => { calls.push("exit"); },
-				ui: {
-					setFooter() {}, notify: (message: string) => assert.fail(message),
-					custom: async (factory: Factory) => {
-						let rendered = () => {};
-						const { component, closed } = await openPicker(factory, () => rendered());
-						component.handleInput!("4");
-						component.handleInput!(" ");
-						await new Promise<void>((resolve) => { rendered = resolve; });
-						assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.a.enabled, false);
-						assert.deepEqual(calls, []);
-						component.handleInput!("k");
-						component.handleInput!("\r");
-						component.handleInput!("\x03");
-						return closed;
-					},
-				},
-			} as unknown as ExtensionCommandContext;
-			await paletteCommand(standalone)("", ctx);
-			assert.deepEqual(calls, standalone ? ["exit"] : ["idle", "reload"]);
-			assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.b.enabled, false);
-		});
-	}
+test("multiple MCP edits autosave, then reload once", { timeout: 5000 }, async (t) => {
+	const f = fixture(t);
+	const file = path.join(f.agentDir, "mcp.json");
+	write(file, { mcpServers: { a: { command: "a" }, b: { command: "b" } } });
+	const calls: string[] = [];
+	const ctx = {
+		...f.ctx, mode: "tui",
+		waitForIdle: () => { calls.push("idle"); }, reload: () => { calls.push("reload"); },
+		ui: {
+			notify: (message: string) => assert.fail(message),
+			custom: async (factory: Factory) => {
+				let rendered = () => {};
+				const { component, closed } = await openPicker(factory, () => rendered());
+				component.handleInput!("4");
+				component.handleInput!(" ");
+				await new Promise<void>((resolve) => { rendered = resolve; });
+				assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.a.enabled, false);
+				assert.deepEqual(calls, []);
+				component.handleInput!("k");
+				component.handleInput!("\r");
+				component.handleInput!("\x03");
+				return closed;
+			},
+		},
+	} as unknown as ExtensionCommandContext;
+	await paletteCommand()("", ctx);
+	assert.deepEqual(calls, ["idle", "reload"]);
+	assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.b.enabled, false);
 });
 
 test("an MCP flush failure keeps the toggle and reloads only if the saved bytes match", { timeout: 5000 }, async (t) => {
@@ -851,7 +774,7 @@ test("tool-only edits apply live and persist without reloading Pi", { timeout: 5
 			}),
 		},
 	} as unknown as ExtensionCommandContext;
-	await paletteCommand(false, host)("", ctx);
+	await paletteCommand(host)("", ctx);
 	assert.deepEqual(host.getActiveTools(), ["write"]);
 	const saved = JSON.parse(fs.readFileSync(path.join(f.agentDir, "pi-config-palette-tools.json"), "utf8"));
 	assert.deepEqual(saved, { version: 1, overrides: { read: false } });
@@ -879,150 +802,69 @@ test("Tools Session mode persists only to this session and survives a palette re
 			custom: (factory: Factory) => usePicker(factory, ["3", "\t", " ", "\x1b"]),
 		},
 	} as unknown as ExtensionCommandContext;
-	await paletteCommand(false, host)("", ctx);
+	await paletteCommand(host)("", ctx);
 	assert.deepEqual(host.getActiveTools(), ["write"]);
 	assert.equal(fs.readFileSync(preferences, "utf8"), before);
 	const entry = manager.getBranch().find((entry) => entry.type === "custom" && entry.customType === "pi-config-palette/session-tools");
 	assert.ok(entry);
 	host.setActiveTools(["read", "write"]);
 	const events = new Map<string, EventHandler>();
-	paletteCommand(false, host, events);
+	paletteCommand(host, events);
 	await events.get("session_start")!({}, ctx);
 	assert.deepEqual(host.getActiveTools(), ["write"]);
-	const cached = await loadToolItems(host, f.ctx, true);
-	assert.equal(cached.find((item) => item.name === "read")!.enabled, true);
 	assert.deepEqual(errors, []);
 });
 
-test("lifecycle hooks merge sparse preferences and publish an inventory for the shell", async (t) => {
+test("lifecycle hooks merge sparse preferences", async (t) => {
 	const f = fixture(t);
 	const host = toolHost();
 	const events = new Map<string, EventHandler>();
-	paletteCommand(false, host, events);
+	paletteCommand(host, events);
 	const errors: string[] = [];
 	const ctx = { ...f.ctx, ui: { notify: (message: string) => { errors.push(message); } } } as unknown as ExtensionContext;
 	write(path.join(f.agentDir, "pi-config-palette-tools.json"), { version: 1, overrides: { read: false } });
 	await events.get("session_start")!({}, ctx);
 	assert.deepEqual(host.getActiveTools(), ["write"]);
-	const cached = await loadToolItems(host, f.ctx, true);
-	assert.equal(cached.length, 2);
-	assert.equal(cached.find((item) => item.name === "read")!.enabled, false);
 	for (const event of ["session_tree", "before_agent_start"]) {
 		host.setActiveTools(["read", "write"]);
 		await events.get(event)!({}, ctx);
 		assert.deepEqual(host.getActiveTools(), ["write"]);
 	}
-	const standaloneEvents = new Map<string, EventHandler>();
-	paletteCommand(true, host, standaloneEvents);
-	host.setActiveTools(["read", "write"]);
-	await standaloneEvents.get("session_start")!({}, ctx);
-	assert.deepEqual(host.getActiveTools(), ["read", "write"]);
 	assert.deepEqual(errors, []);
 });
 
-test("shell tool edits use cached inventory and never access live tools", { timeout: 5000 }, async (t) => {
+test("project override notes are visible", { timeout: 5000 }, async (t) => {
 	const f = fixture(t);
-	await cacheToolInventory(toolHost(), f.ctx);
-	let shutdowns = 0;
-	const errors: string[] = [];
-	const forbidden: ToolHost = {
-		getAllTools: () => assert.fail("shell must not inspect unloaded extensions"),
-		getActiveTools: () => assert.fail("shell must not inspect live tools"),
-		setActiveTools: () => assert.fail("shell must not change runtime tools"),
-	};
+	const pkg = path.join(f.root, "package");
+	skill(path.join(pkg, "skills/example/SKILL.md"), "example");
+	write(f.globalFile, { packages: [pkg] });
+	write(f.projectFile, { packages: [{ source: pkg, autoload: false, skills: ["-skills/example"] }] });
+	let inspected = false;
 	const ctx = {
-		...f.ctx, mode: "tui", shutdown: () => { shutdowns++; },
+		...f.ctx, mode: "tui",
 		ui: {
-			setFooter() {}, notify: (message: string) => { errors.push(message); },
-			custom: (factory: Factory) => usePicker(factory, ["3", " ", "\x1b"]),
+			notify: (message: string) => assert.fail(message),
+			custom: (factory: Factory) => usePicker(factory, ["\x1b"], (lines) => {
+				const screen = lines.join("\n");
+				assert.match(screen, /example/);
+				assert.match(screen, /\(off in project\)/);
+				inspected = true;
+			}),
 		},
 	} as unknown as ExtensionCommandContext;
-	await paletteCommand(true, forbidden)("", ctx);
-	const cached = await loadToolItems(forbidden, f.ctx, true);
-	assert.equal(cached.find((item) => item.name === "read")!.enabled, false);
-	assert.equal(shutdowns, 1);
-	assert.deepEqual(errors, []);
+	await paletteCommand()("", ctx);
+	assert.ok(inspected);
 });
 
-test("standalone shuts down after closing, whether or not anything changed", { timeout: 5000 }, async (t) => {
-	for (const toggleFirst of [false, true]) {
-		await t.test(toggleFirst ? "saved toggle" : "no changes", async (t) => {
-			const f = fixture(t);
-			const file = path.join(f.agentDir, "skills/example/SKILL.md");
-			skill(file, "example");
-			let shutdowns = 0;
-			let closed = false;
-			let footerHidden = false;
-			const errors: string[] = [];
-			const ctx = {
-				...f.ctx, mode: "tui",
-				shutdown: () => { assert.ok(closed); shutdowns++; },
-				reload: () => assert.fail("standalone must exit, not reload"),
-				ui: {
-					notify: (message: string) => { errors.push(message); },
-					setFooter: (factory: Parameters<ExtensionCommandContext["ui"]["setFooter"]>[0]) => {
-						assert.ok(factory);
-						const footer = factory({} as Parameters<typeof factory>[0], theme, {} as Parameters<typeof factory>[2]);
-						assert.deepEqual(footer.render(96), []);
-						footerHidden = true;
-					},
-					custom: async (factory: Factory) => {
-						assert.ok(footerHidden);
-						const result = await usePicker(factory, toggleFirst ? [" ", "\x1b"] : ["\x1b"], (lines) => {
-							assert.match(lines.join("\n"), /Help with example/);
-						});
-						closed = true;
-						return result;
-					},
-				},
-			} as unknown as ExtensionCommandContext;
-			await paletteCommand(true)("", ctx);
-			assert.equal(shutdowns, 1);
-			assert.equal(byPath(await loadResources(f.ctx), file).enabled, !toggleFirst);
-			assert.deepEqual(errors, []);
-		});
-	}
-});
-
-test("project override notes are visible inside Pi but suppressed by the shell command", { timeout: 5000 }, async (t) => {
-	for (const standalone of [false, true]) {
-		await t.test(standalone ? "shell" : "inside Pi", async (t) => {
-			const f = fixture(t);
-			const pkg = path.join(f.root, "package");
-			skill(path.join(pkg, "skills/example/SKILL.md"), "example");
-			write(f.globalFile, { packages: [pkg] });
-			write(f.projectFile, { packages: [{ source: pkg, autoload: false, skills: ["-skills/example"] }] });
-			let inspected = false;
-			const ctx = {
-				...f.ctx, mode: "tui", shutdown() {},
-				ui: {
-					setFooter() {}, notify: (message: string) => assert.fail(message),
-					custom: (factory: Factory) => usePicker(factory, ["\x1b"], (lines) => {
-						const screen = lines.join("\n");
-						assert.match(screen, /example/);
-						if (standalone) assert.doesNotMatch(screen, /\(off in project\)/);
-						else assert.match(screen, /\(off in project\)/);
-						inspected = true;
-					}),
-				},
-			} as unknown as ExtensionCommandContext;
-			await paletteCommand(standalone)("", ctx);
-			assert.ok(inspected);
-		});
-	}
-});
-
-test("standalone shuts down on configuration errors instead of leaving a Pi prompt", async (t) => {
+test("configuration errors are reported instead of opening the palette", async (t) => {
 	const f = fixture(t);
 	write(f.globalFile, "{bad json");
-	let shutdowns = 0;
 	const errors: string[] = [];
 	const ctx = {
-		...f.ctx, mode: "tui", shutdown: () => { shutdowns++; },
-		ui: { setFooter() {}, notify: (message: string) => { errors.push(message); } },
+		...f.ctx, mode: "tui",
+		ui: { notify: (message: string) => { errors.push(message); } },
 	} as unknown as ExtensionCommandContext;
-	await paletteCommand(true)("", ctx);
-	assert.equal(shutdowns, 1);
+	await paletteCommand()("", ctx);
 	assert.match(errors[0], /Could not load config/);
 });
 

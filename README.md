@@ -1,12 +1,10 @@
 # pi-config-palette
 
-[![npm](https://img.shields.io/npm/v/pi-config-palette?style=flat-square&logo=npm&logoColor=white&label=npm&color=7c3aed)](https://www.npmjs.com/package/pi-config-palette)
+[![npm](https://img.shields.io/npm/v/pi-config-palette?style=flat-square&logo=npm&logoColor=white&label=npm&color=8f561f)](https://www.npmjs.com/package/pi-config-palette)
 
-Think `pi config`, but with more switches and without leaving your session.
+![Config Palette running inside Pi with the Extensions tab open, sample on/off states, and a starred extension preview](assets/hero.svg)
 
-Toggle skills, extensions, tools, and native MCP servers in one place.
-
-Skills and extensions use their existing global/project scope and tools get global/session modes.
+Toggle skills, extensions, tools, and native MCP servers without leaving Pi.
 
 ## Install
 
@@ -16,51 +14,16 @@ Requires Pi `1.5.2+`.
 pi install npm:pi-config-palette
 ```
 
-Then `/reload` in Pi and run `/config-palette`.
+In Pi, run `/reload`, then `/config-palette`. Press `?` for keys.
 
 ## How changes apply
 
-**Toggles save immediately. Esc is not an undo button.**
+**Toggles save immediately. Esc doesn’t undo them.**
 
-When you close the palette inside Pi, Pi reloads automatically once it’s idle if you changed any skills, extensions, or MCP servers. Tool changes need no reload. Session tool choices beat Global ones and survive resume, but don't follow you into new sessions.
-
-Tool toggles are preferences, **not security permissions**. Other extensions can change the active tools too.
-
-For MCP servers, **ON** means enabled in config, not connected. Check connection status with `/mcp`.
-
-## From your shell
-
-```sh
-pi-config-palette
-```
-
-Run from your project.
-
-Tools are **cached, Global-only**. Refresh via `/config-palette` inside Pi in the same folder and trust state. Enabling a tool won’t enable its extension.
-
-After making changes from the shell, run `/reload`.
-
-## Keys
-
-| Key                   | Does the thing                               |
-| --------------------- | -------------------------------------------- |
-| `1` / `2` / `3` / `4` | Skills / Extensions / Tools / MCP            |
-| `←` / `→` - `h` / `l` | Switch tabs left / right                     |
-| `↓` / `↑` - `j` / `k` | Move down / up in the list                   |
-| `g` / `G`             | Jump to top / bottom                         |
-| `Tab`                 | Switch scope                                 |
-| `Space` / `Enter`     | Toggle                                       |
-| `f`                   | Star / unstar                                |
-| `/`                   | Fuzzy search                                 |
-| `s`                   | Cycle ON-first / OFF-first / default sorting |
-| `d`                   | Details                                      |
-| `?`                   | Help, if this wasn't enough                  |
-| `Esc`                 | Leave search, clear filter, then close       |
-
-## Settings
-
-To use a popup, set `presentation` in `~/.pi/agent/pi-config-palette.json` (or `$PI_CODING_AGENT_DIR/pi-config-palette.json`):
+- **Skills, extensions, and MCP:** If you changed any, Pi reloads once idle after you close the palette. For MCP, **ON** means enabled, not connected; check `/mcp` for status.
+- **Tools:** No reload. Session choices override Global and survive resume, but don’t carry into new sessions. Toggles are preferences, **not security permissions**.
 
 ## Related
 
-Use `/config-palette` to enable/disable skills combined with `/skill` from [pi-skill-palette](https://github.com/nicobailon/pi-skill-palette) to queue skills for your next message or pin them.
+- [pi-skill-palette](https://github.com/nicobailon/pi-skill-palette) (`/skill`): Queue or pin skills.
+- [pi-ppm](https://github.com/leohenon/ppm) (`/ppm`): Browse, install, update, and remove Pi packages.

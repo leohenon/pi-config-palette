@@ -43,7 +43,7 @@ function readDocument(file: string): Document | undefined {
 	const text = bytes.toString("utf8");
 	let root: unknown;
 	try { root = JSON.parse(text.replace(/^\uFEFF/, "")); }
-	catch { throw new Error(`Invalid JSON in ${file}`); } // Parser errors can quote credentials.
+	catch { throw new Error(`Invalid JSON in ${file}`); }
 	if (!isRecord(root) || (root.mcpServers !== undefined && !isRecord(root.mcpServers))) {
 		throw new Error(`Expected an object with an mcpServers object in ${file}`);
 	}
@@ -169,7 +169,6 @@ function writeConfig(file: string, document: Document, output: string): string |
 			fs.realpathSync(file) !== target || !sameVersion(fs.lstatSync(target, { bigint: true }), opened)) {
 			throw new Error("MCP configuration changed during save. Reopen the palette.");
 		}
-		// Keep the original inode and its ACL. This is not crash-atomic; don't truncate first.
 		try {
 			for (let offset = 0; offset < bytes.length;) {
 				const written = fs.writeSync(fd, bytes, offset, bytes.length - offset, offset);
@@ -179,7 +178,6 @@ function writeConfig(file: string, document: Document, output: string): string |
 			if (BigInt(bytes.length) < opened.size) fs.ftruncateSync(fd, bytes.length);
 			try { fs.fsyncSync(fd); }
 			catch (error) {
-				// A flush error doesn't roll back written bytes. Verify the visible state, not durability.
 				const current = readFileSnapshot(file);
 				if (current?.target !== target || current.stat.dev !== opened.dev || current.stat.ino !== opened.ino ||
 					!current.bytes.equals(bytes)) throw error;
@@ -201,7 +199,6 @@ export async function saveMcpToggle(ctx: Context, item: McpItem, warn?: (message
 		const fresh = readServers(ctx).get(item.name);
 		if (!fresh || fresh.item.id !== item.id || fresh.item.source !== file || fresh.item.scope !== item.scope || fresh.item.isOverride !== item.isOverride ||
 			fresh.item.enabled !== item.enabled || fresh.document.target !== target || fs.realpathSync(file) !== target) throw changed();
-		// Omitting enabled in a project override inherits the global value.
 		const output = patchedConfig(file, fresh.document.text, item.name, item.desired && !fresh.item.isOverride ? undefined : item.desired);
 		const warning = writeConfig(file, fresh.document, output);
 		if (warning) warn?.(warning);

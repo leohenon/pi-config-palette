@@ -275,29 +275,16 @@ test("Global skill rows annotate real project differences and update after proje
 	assert.deepEqual(writes.map((item) => item.kind === "skill" ? item.scope : "unexpected"), ["project", "user"]);
 });
 
-test("shell presentation suppresses both skill and tool override notes", async () => {
-	const { text, key } = setup([
-		resource("skill", { projectEnabled: false }),
-		tool("read", { savedEnabled: true, sessionEnabled: false, sessionPreference: false }),
-	], undefined, { showOverrides: false, showDescription: true, toolsInventory: "cached" });
-	assert.match(text(), /\[ ON\] skill/);
-	assert.doesNotMatch(text(), /\(off in project\)/);
-	await key("3");
-	assert.match(text(), /\[ ON\] read/);
-	assert.doesNotMatch(text(), /\(off in session\)/);
-});
-
 test("Global rows show muted session differences only when the live states disagree", async () => {
 	const { ui, text, key } = setup([
 		tool("globally-on", { savedEnabled: true, sessionEnabled: false, sessionPreference: false }),
 		tool("globally-off", { enabled: false, desired: false, savedEnabled: false, sessionEnabled: true, sessionPreference: true }),
 		tool("matching"),
-		tool("cached", { inventory: "cached", savedEnabled: true, sessionEnabled: false }),
 	], undefined, { toolSessionAvailable: true });
 	await key("3");
 	assert.match(text(), /\[ ON\] globally-on  \(off in session\)/);
 	assert.match(text(), /\[OFF\] globally-off  \(on in session\)/);
-	assert.doesNotMatch(text(), /matching\s+\(|cached\s+\(/);
+	assert.doesNotMatch(text(), /matching\s+\(/);
 	assert.ok(ui.render(96).some((line) => line.includes(theme.fg("dim", "  (off in session)"))));
 	await key(TAB);
 	assert.match(text(), /\[OFF\] globally-on/);
@@ -343,46 +330,43 @@ test("returning to inherited tool state clears stale preference metadata", async
 	assert.equal(item.savedPreference, undefined);
 });
 
-test("standalone and ephemeral tool pickers have only a muted Global mode", async () => {
-	for (const inventory of ["live", "cached"] as const) {
-		const { ui, text, key, writes } = setup([tool("read", { inventory })], undefined, { toolsInventory: inventory });
-		await key("3");
-		const before = text();
-		const footer = ui.render(96).at(-2)!;
-		assert.ok(footer.includes(theme.style("Global", { fg: "muted", bold: false })));
-		assert.doesNotMatch(footer, /Session/);
-		await key(TAB);
-		assert.equal(text(), before);
-		assert.equal(writes.length, 0);
-	}
+test("ephemeral tool pickers have only a muted Global mode", async () => {
+	const { ui, text, key, writes } = setup([tool("read")]);
+	await key("3");
+	const before = text();
+	const footer = ui.render(96).at(-2)!;
+	assert.ok(footer.includes(theme.style("Global", { fg: "muted", bold: false })));
+	assert.doesNotMatch(footer, /Session/);
+	await key(TAB);
+	assert.equal(text(), before);
+	assert.equal(writes.length, 0);
 });
 
-test("tool details explain exposure and cached inventory without invented file metadata", async () => {
+test("tool details explain exposure without invented file metadata", async () => {
 	const { text, key, resize } = setup([
-		tool("remote", { inventory: "cached", source: "npm:example", sourcePath: "/example/index.ts", exposure: "deferred", capturedAt: "2026-11-13T00:00:00.000Z" }),
-	], undefined, { toolsInventory: "cached" });
+		tool("remote", { source: "npm:example", sourcePath: "/example/index.ts", exposure: "deferred" }),
+	]);
 	resize(60);
 	await key("3");
-	assert.match(text().split("\n").at(-2)!, /^╰ Global · Cached /);
+	assert.match(text().split("\n").at(-2)!, /^╰ Global /);
 	await key("d");
 	assert.match(text(), /Exposure/);
 	assert.match(text(), /deferred/);
-	assert.match(text(), /Cached · 2026-11-13/);
 	assert.match(text(), /Definition/);
 	assert.match(text(), /\/example\/index.ts/);
 	assert.match(text().replaceAll("│", "").replace(/\s+/g, " "), /not execution permissions/);
 	assert.doesNotMatch(text(), /SKILL\.md/);
 });
 
-test("hidden tools are read-only and a missing shell inventory has a useful empty state", async () => {
+test("hidden tools are read-only and unavailable tools have a useful empty state", async () => {
 	const { text, key, writes } = setup([tool("hidden", { exposure: "hidden", mutable: false, enabled: false, desired: false })]);
 	await key("3", ENTER, " ");
 	assert.match(text(), /› \[OFF\] hidden/);
 	assert.equal(writes.length, 0);
-	const empty = setup([], undefined, { toolsInventory: "cached", toolsEmptyMessage: "Open /config-palette inside Pi to discover tools" });
+	const empty = setup([], undefined, { toolsEmptyMessage: "Tools unavailable; check the reported error" });
 	await empty.key("3");
-	assert.match(empty.text(), /Open \/config-palette inside Pi to discover tools/);
-	assert.match(empty.text().split("\n").at(-2)!, /^╰ Global · Cached /);
+	assert.match(empty.text(), /Tools unavailable; check the reported error/);
+	assert.match(empty.text().split("\n").at(-2)!, /^╰ Global /);
 });
 
 test("a single dim question mark sits beside the result count", async () => {
@@ -970,7 +954,7 @@ test("d opens metadata; d, Escape and Enter return without closing the palette",
 		assert.match(text(), /Details/);
 		assert.match(text(), /git:github.com\/v2nic\/pi-caveman/);
 		assert.ok(text().includes(item.path));
-		await key(" ", TAB, "l"); // Inspection cannot toggle, change scope, or switch tabs.
+		await key(" ", TAB, "l");
 		await key(close);
 		assert.equal(text(), before);
 		assert.equal(results.length, 0);
@@ -1415,29 +1399,30 @@ test("rendering fits narrow/wide widths and short/tall terminals in every mode",
 	}
 });
 
-test("popup keeps the footer border visible without a blank row in list, search, details, and help", async () => {
+test("inline palette leaves a blank row after its border in list, search, details, and help", async () => {
 	const { ui, key, resize } = setup([
 		resource("alpha", { description: "Long description ".repeat(50) }),
-	], undefined, { popup: true, showDescription: true });
+	], undefined, { showDescription: true });
 	for (const keys of [[], ["/", "a"], [ESC, "d"], ["?"], [ESC, ESC]]) {
 		await key(...keys);
 		for (const height of [8, 12, 24]) {
 			resize(height);
 			const lines = ui.render(46);
 			assert.ok(lines.length <= height - 2);
-			assert.match(stripVTControlCharacters(lines.at(-1)!), /^╰.*╯$/);
-			assert.ok(lines.every((line) => visibleWidth(line) === 46));
+			assert.equal(lines.at(-1), "");
+			assert.match(stripVTControlCharacters(lines.at(-2)!), /^╰.*╯$/);
+			assert.ok(lines.slice(0, -1).every((line) => visibleWidth(line) === 46));
 		}
 	}
 });
 
-test("popup uses the extra height for more results on tall terminals", () => {
+test("inline palette caps the number of results on tall terminals", () => {
 	const { text, resize } = setup(Array.from({ length: 30 }, (_, i) => resource(`skill-${i}`)),
-		undefined, { popup: true, showDescription: true });
+		undefined, { showDescription: true });
 	resize(34);
-	assert.equal(listedNames(text(108)).length, 20);
+	assert.equal(listedNames(text(108)).length, 14);
 	resize(24);
-	assert.equal(listedNames(text(78)).length, 10);
+	assert.equal(listedNames(text(78)).length, 9);
 });
 
 test("theme styling includes selected background and no hardcoded UI colors", async () => {

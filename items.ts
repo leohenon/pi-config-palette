@@ -12,8 +12,6 @@ export interface ToolItem {
   source: string;
   sourcePath?: string;
   exposure: ToolExposure;
-  inventory: "live" | "cached";
-  capturedAt?: string;
   savedPreference?: boolean;
   sessionPreference?: boolean;
   savedEnabled?: boolean;
@@ -58,7 +56,6 @@ export function toolExtensionName(
   const match = sourcePath && extensions.get(sourcePath);
   if (match) return match;
   if (source === "builtin") {
-    // Core tools use their own name; codemode is a same-named extension.
     return sourcePath?.startsWith("builtin:") &&
       (sourcePath !== `builtin:${tool.name}` ||
         sourcePath === "builtin:codemode")

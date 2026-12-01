@@ -55,7 +55,6 @@ const KEY_HELP = [
 	["?", "Help"],
 ] as const;
 
-// Metadata is display text, never terminal control sequences.
 function singleLine(text: string): string {
 	return text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -90,12 +89,9 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		private readonly done: (result: PaletteResult) => void,
 		private readonly options: {
 			favorites?: ReadonlySet<string>;
-			popup?: boolean;
 			showDescription?: boolean;
-			toolsInventory?: "live" | "cached";
 			toolsEmptyMessage?: string;
 			mcpEmptyMessage?: string;
-			showOverrides?: boolean;
 			toolSessionAvailable?: boolean;
 		} = {},
 	) {
@@ -103,7 +99,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		for (const item of items) {
 			if (item.kind === "extension") this.extensionNames.set(item.path, item.name);
 		}
-		// Keep the caller's discovery snapshot separate from live saved state.
 		this.items = items.map((item) => item.kind === "tool" ? {
 			...item,
 			savedEnabled: item.savedEnabled ?? item.enabled,
@@ -160,7 +155,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 				: item.kind === "mcp" ? SCOPE_LABELS[item.scope] : item.relativePath;
 			return `${item.name} ${item.description} ${item.source} ${extra}`;
 		});
-		// Search always uses fuzzy relevance; otherwise preserve order within each group.
 		if (!query.trim()) {
 			if (this.view.statusSort) {
 				const preferred = this.view.statusSort === "on";
@@ -279,7 +273,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		this.redraw();
 		const action = this.closeAfterSave;
 		this.closeAfterSave = undefined;
-		// A failed save stays open so the user sees the error and can retry.
 		if (action && !this.saveError) this.finish(action);
 	}
 
@@ -352,7 +345,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 
 		if (this.mode === "search") {
 			if (matchesKey(data, "escape") || matchesKey(data, "return")) {
-				// Keep the filter; neither key saves nor closes while editing.
 				this.mode = "normal";
 			} else {
 				const before = this.view.input.getValue();
@@ -380,7 +372,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		} else if (matchesKey(data, "k") || matchesKey(data, "up")) {
 			this.view.selected = Math.min(Math.max(0, this.filtered.length - 1), this.view.selected + 1);
 		} else if (matchesKey(data, "g")) {
-			// Lists are drawn in reverse: index zero is at the bottom.
 			this.view.selected = Math.max(0, this.filtered.length - 1);
 		} else if (matchesKey(data, "shift+g")) {
 			this.view.selected = 0;
@@ -457,11 +448,10 @@ export class ConfigPaletteComponent implements Component, Focusable {
 	}
 
 	private renderRowHint(item: PaletteItem, width: number): string {
-		if (item.kind !== "mcp" && this.options.showOverrides === false) return "";
 		let hint = "";
 		if (item.kind === "mcp") {
 			hint = `  ${SCOPE_LABELS[item.scope]}`;
-		} else if (item.kind === "tool" && this.toolSaveMode === "saved" && item.inventory === "live" &&
+		} else if (item.kind === "tool" && this.toolSaveMode === "saved" &&
 			item.sessionEnabled !== undefined && item.sessionEnabled !== item.desired) {
 			hint = item.sessionEnabled ? "  (on in session)" : "  (off in session)";
 		} else if (item.kind === "skill" && item.scope === "user" &&
@@ -483,8 +473,7 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		};
 		const modes: ToolSaveMode[] = switchable ? ["saved", "session"] : ["saved"];
 		const labels = modes.map(option).join(" ");
-		const cached = this.options.toolsInventory === "cached" ? th.fg("dim", " · Cached") : "";
-		return ` ${visibleWidth(labels + cached) + 2 <= width ? labels + cached : option(this.toolSaveMode)} `;
+		return ` ${visibleWidth(labels) + 2 <= width ? labels : option(this.toolSaveMode)} `;
 	}
 
 	private renderContextLabel(width: number): string {
@@ -509,7 +498,6 @@ export class ConfigPaletteComponent implements Component, Focusable {
 	private descriptionFallback(item: PaletteItem): string {
 		const source = singleLine(item.source);
 		if (item.kind === "mcp") return source || "—";
-		// "auto" and "local" describe discovery, not where to find the file.
 		const namedSource = source === "auto" || source === "local" ? "" : source;
 		if (item.kind === "tool") return singleLine(item.sourcePath ?? "") || namedSource || "—";
 		return namedSource || singleLine(item.relativePath) || "—";
@@ -521,8 +509,7 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		const inner = width - 2;
 		const contentWidth = width - 4;
 		const available = Math.max(1, this.host.availableRows());
-		// Only the inline picker needs a blank line before Pi’s footer.
-		const trailingLines = this.options.popup ? [] : [""];
+		const trailingLines = [""];
 		const border = (s: string) => th.fg("borderMuted", s);
 		const fit = (s: string, w = contentWidth) => truncateToWidth(s, Math.max(0, w), "…", true);
 		const row = (s = "", selected = false) => {
@@ -563,12 +550,9 @@ export class ConfigPaletteComponent implements Component, Focusable {
 					...field("Source", selectedItem.source),
 					...(selectedItem.sourcePath ? field("Definition", selectedItem.sourcePath) : []),
 					...field("Exposure", selectedItem.exposure + (selectedItem.mutable ? "" : " · Read-only")),
-					...field("Inventory", selectedItem.inventory === "cached" ? `Cached · ${selectedItem.capturedAt || "unknown date"}` : "Live session"),
 					...field("Global preference", selectedItem.savedPreference === undefined ? "Inherit" : selectedItem.savedPreference ? "ON" : "OFF"),
-					...(selectedItem.inventory === "live" ? [
-						...field("Session override", selectedItem.sessionPreference === undefined ? "Inherit" : selectedItem.sessionPreference ? "ON" : "OFF"),
-						...field("Active in session", selectedItem.sessionEnabled ? "ON" : "OFF"),
-					] : []),
+					...field("Session override", selectedItem.sessionPreference === undefined ? "Inherit" : selectedItem.sessionPreference ? "ON" : "OFF"),
+					...field("Active in session", selectedItem.sessionEnabled ? "ON" : "OFF"),
 					...field("Note", "Session overrides win over Global preferences. These control active tool selection, not execution permissions. Other tools may still call or reactivate deferred tools."),
 				] : selectedItem.kind === "mcp" ? [
 					...field("Scope", SCOPE_LABELS[selectedItem.scope] + (selectedItem.isOverride ? " override" : "")),
@@ -598,7 +582,7 @@ export class ConfigPaletteComponent implements Component, Focusable {
 		const descriptionHeight = descriptionRows + Number(descriptionRows > 0) + (padDescription ? 2 : 0);
 		const overhead = 3 + trailingLines.length + (showSearch ? 2 : 0) + Number(showSpacer) + Number(showFooterGap) + descriptionHeight;
 		const listRows = available - overhead;
-		const pageSize = Math.max(1, this.options.popup ? listRows : Math.min(14, listRows));
+		const pageSize = Math.max(1, Math.min(14, listRows));
 		const view = this.view;
 		view.start = Math.max(0, Math.min(view.start, this.filtered.length - pageSize));
 		if (view.selected < view.start) view.start = view.selected;
@@ -614,12 +598,10 @@ export class ConfigPaletteComponent implements Component, Focusable {
 			for (const item of this.filtered) {
 				if (item.kind !== "tool" || !toolExtensionName(item, this.extensionNames)) continue;
 				const cells = visibleWidth(singleLine(item.name)) + (this.isFavorite(item) ? visibleWidth("★ ") : 0);
-				// Don't let one long name squeeze every tag.
 				if (cells + 16 <= availableNameWidth) toolNameColumn = Math.max(toolNameColumn, cells);
 			}
 		}
 
-		// Draw the first/best result at the bottom, nearest search.
 		for (let offset = 0; offset < pageSize; offset++) {
 			const index = view.start + pageSize - 1 - offset;
 			const item = this.filtered[index];

@@ -69,8 +69,6 @@ function packageMetadata(root: string): { name: string; description: string; fil
 		const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8").replace(/^\uFEFF/, ""));
 		const keys = ["extensions", "skills", "prompts", "themes"];
 		const declared = keys.filter((key) => Array.isArray(pkg.pi?.[key]) && pkg.pi[key].every((entry: unknown) => typeof entry === "string"));
-		// Pi's filter-object fallback can discover convention directories omitted by an
-		// explicit manifest. Do not offer a toggle that could load unrelated resources.
 		const filtersSupported = declared.length === 0 || keys.every((key) => declared.includes(key) || !fs.existsSync(path.join(root, key)));
 		return { name: stringValue(pkg.name) || path.basename(root), description: stringValue(pkg.description), filtersSupported };
 	} catch {
@@ -125,7 +123,6 @@ async function resolveInventory(ctx: ResourceContext, agentDir: string, settings
 			const siblings = resolved.extensions.filter((entry) => entry.metadata.packageRoot === meta.packageRoot);
 			const suffix = siblings.length > 1 ? entrySuffix(relativePath) : "";
 			info = { name: suffix ? `${pkg.name} / ${suffix}` : pkg.name, description: pkg.description };
-			// Two generic entrypoints (e.g. src/index.ts and dist/index.js) still need distinct labels.
 			if (siblings.length > 1 && siblings.filter((entry) => entrySuffix(posixRelative(baseDir, entry.path)) === suffix).length > 1) {
 				info.name = `${pkg.name} / ${relativePath}`;
 			}
@@ -145,8 +142,6 @@ async function resolveInventory(ctx: ResourceContext, agentDir: string, settings
 			packageName: pkg?.name,
 			enabled: resource.enabled,
 			desired: resource.enabled,
-			// Pi ignores filters on local file package sources, and filtering a bare directory
-			// fallback makes its extension disappear from discovery instead of disabling it.
 			mutable: meta.scope !== "temporary" && (meta.origin !== "package" || (!!pkg?.filtersSupported && isFile(resource.path))),
 		};
 	};
@@ -167,8 +162,6 @@ function resourceIdentity(item: ResourceItem): string {
 
 async function resolveResources(ctx: ResourceContext, agentDir: string, settings: SettingsManager): Promise<ResourceItem[]> {
 	if (!ctx.isProjectTrusted()) return resolveInventory(ctx, agentDir, settings);
-	// Resolve the same global snapshot without project settings or autodiscovery.
-	// This retains the global edit target even when a project delta masks it.
 	const globalSettings = SettingsManager.inMemory(settings.getGlobalSettings(), { projectTrusted: false });
 	checkSettingsErrors(globalSettings, "read");
 	const [effective, baseline] = await Promise.all([
@@ -184,8 +177,6 @@ async function resolveResources(ctx: ResourceContext, agentDir: string, settings
 			? { ...item, projectEnabled: project.enabled, projectOverrideId: project.id }
 			: item;
 	});
-	// Project-only files and real overrides remain independently editable. Missing
-	// effective paths and same-name/different-file skills are not boolean overrides.
 	return [
 		...effective.filter((item) => item.kind !== "skill" || item.scope === "project" || !globalKeys.has(resourceIdentity(item))),
 		...globals,
@@ -209,7 +200,6 @@ function normalizeTarget(target: string, baseDir: string): string {
 function isExactAlias(entry: string, item: ResourceItem, settingsBaseDir: string): boolean {
 	if (!["+", "-", "!"].includes(entry[0])) return false;
 	const target = entry.slice(1);
-	// ! entries are globs; do not remove broad exclusions. +/- entries are always exact.
 	if (entry[0] === "!" && /[*?\[\]{}()]/.test(target)) return false;
 	const targets = [path.resolve(item.path)];
 	if (item.kind === "skill" && path.basename(item.path) === "SKILL.md") targets.push(path.dirname(item.path));
@@ -219,8 +209,6 @@ function isExactAlias(entry: string, item: ResourceItem, settingsBaseDir: string
 function updateTopLevelFilters(filters: string[], changed: ResourceItem[], peers: ResourceItem[], settingsBaseDir: string): string[] {
 	const removed = filters.filter((entry) => changed.some((item) => isExactAlias(entry, item, settingsBaseDir)));
 	const next = filters.filter((entry) => !removed.includes(entry));
-	// An old relative token may cover the same name in both .pi and .agents. Preserve
-	// the other resource's state when replacing that ambiguous token with an absolute one.
 	for (const peer of peers) {
 		if (!changed.some((item) => item.id === peer.id) && removed.some((entry) => isExactAlias(entry, peer, settingsBaseDir))) {
 			next.push(`${peer.enabled ? "+" : "-"}${peer.path}`);
@@ -240,8 +228,6 @@ function updatePackageFilter(packages: PackageSource[], item: ResourceItem): voi
 	const current = packages[index];
 	const pkg: Exclude<PackageSource, string> = typeof current === "string" ? { source: current } : { ...current };
 	const filters = pkg[item.key];
-	// An ordinary [] disables everything, unlike an omitted filter or an empty delta.
-	// Positive-only overrides otherwise start from ALL manifest resources. Include dotfiles too.
 	const baseline = filters?.length === 0 && pkg.autoload !== false ? ["!**", "!.*"] : (filters ?? []);
 	pkg[item.key] = baseline.filter((entry) => !isExactAlias(entry, item, item.baseDir));
 	pkg[item.key]!.push(`${item.desired ? "+" : "-"}${item.relativePath}`);
@@ -254,7 +240,6 @@ export async function applyResourceChanges(ctx: ResourceContext, changed: Resour
 	const agentDir = getAgentDir();
 	const settingsManager = createSettings(ctx, agentDir);
 	const settings = { user: settingsManager.getGlobalSettings(), project: settingsManager.getProjectSettings() };
-	// Validate every change before scheduling any writes, including a revoked trust decision.
 	for (const item of pending) {
 		if (item.scope === "temporary") throw new Error("Temporary resources cannot be persisted");
 		if (item.scope === "project" && !ctx.isProjectTrusted()) throw new Error("Project is not trusted; refusing to write project settings");

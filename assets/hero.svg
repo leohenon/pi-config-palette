@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 385" width="800" height="385" role="img" aria-labelledby="title">
+  <title id="title">The /config-palette command in Pi with the Extensions tab open</title>
+  <style>
+    text { font-family: Menlo, Consolas, "Liberation Mono", monospace; font-size: 18px; fill: #eee; }
+    .muted { fill: #aaa; }
+    .dim { fill: #929292; }
+    .on { fill: #add394; }
+    .active { fill: #ffc49d; font-weight: 700; }
+  </style>
+  <rect x=".5" y=".5" width="799" height="384" rx="10" fill="#111" stroke="#303030"/>
+  <text x="24" y="32"><tspan class="active">pi</tspan><tspan class="dim"> › </tspan>/config-palette</text>
+
+  <rect x="23.5" y="57.5" width="753" height="302" rx="5" fill="none" stroke="#363636"/>
+  <path fill="#111" d="M35 48h82v18H35z"/>
+  <text x="43" y="63">Config</text>
+  <rect x="183" y="74" width="184" height="27" fill="#222"/>
+  <text y="94" class="muted"><tspan x="56">Skills (12)</tspan><tspan x="198" class="active">Extensions</tspan><tspan> (7)</tspan><tspan x="389">Tools (24)</tspan><tspan x="520">MCP (2)</tspan></text>
+
+  <text x="57" y="128" class="muted">[OFF] pi-web-access</text>
+  <text x="57" y="151"><tspan class="on">[ ON]</tspan><tspan> pi-vim</tspan></text>
+  <text x="57" y="174" class="muted">[OFF] pi-lens</text>
+  <text x="57" y="197"><tspan class="on">[ ON]</tspan><tspan> pi-interactive-shell</tspan></text>
+  <text x="57" y="220"><tspan class="on">[ ON]</tspan><tspan> pi-fff</tspan></text>
+  <text x="57" y="243"><tspan class="on">[ ON]</tspan><tspan> pi-config-palette</tspan></text>
+  <rect x="29" y="249" width="742" height="24" fill="#222"/>
+  <text y="266"><tspan x="35" class="active">›</tspan><tspan x="57" class="on">[ ON]</tspan><tspan x="122" class="active">★</tspan><tspan x="144" font-weight="700">pi-skill-palette</tspan></text>
+
+  <text x="35" y="299" class="dim"><tspan class="muted">/</tspan> Search</text>
+  <path d="M35 312.5h730" stroke="#363636"/>
+  <text x="35" y="339" class="muted">Pick and apply skills from a command palette.</text>
+  <path fill="#111" d="M685 352h80v15h-80z"/>
+  <text y="365" class="dim"><tspan x="694">?</tspan><tspan x="727">1/7</tspan></text>
+</svg>

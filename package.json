@@ -3,7 +3,7 @@
   "version": "0.1.4",
   "license": "MIT",
   "files": [
-    "bin/pi-config-palette.mjs",
+    "assets/hero.svg",
     "favorites.ts",
     "index.ts",
     "items.ts",
@@ -11,7 +11,6 @@
     "palette.ts",
     "resources.ts",
     "session-tools.ts",
-    "settings.ts",
     "tools.ts"
   ],
   "type": "module",
@@ -28,11 +27,8 @@
       "./index.ts"
     ]
   },
-  "bin": {
-    "pi-config-palette": "./bin/pi-config-palette.mjs"
-  },
   "scripts": {
-    "check": "tsc --noEmit && node --check bin/pi-config-palette.mjs",
+    "check": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "prepublishOnly": "npm run check && npm test"
   },
